@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SENDER SCAN | มือถือจัดของ (วงเวียน)</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Sarabun', sans-serif; background: #F2EDE8; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+    ::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* ─── HEADER ─────────────────────────────────── */
+    .app-header {
+      background: linear-gradient(150deg, #C2410C 0%, #9A1C1C 100%);
+      padding: 14px 18px 18px;
+      border-radius: 0 0 26px 26px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+      z-index: 20;
+    }
+    .app-header::before {
+      content: '';
+      position: absolute;
+      top: -40px; right: -40px;
+      width: 180px; height: 180px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .mqtt-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.15);
+      color: rgba(255,255,255,0.9); font-size: 10px; font-weight: 700;
+      padding: 3px 10px; border-radius: 20px; cursor: pointer;
+      font-family: 'Sarabun', sans-serif;
+    }
+
+    .picker-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(0,0,0,0.22); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px; padding: 9px 14px; cursor: pointer; margin: 10px 0;
+    }
+
+    .stats-row {
+      display: grid; grid-template-columns: 1fr 1px 1fr 1px 1fr;
+      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 14px; overflow: hidden;
+    }
+    .stat-item { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; }
+    .stat-divider { background: rgba(255,255,255,0.2); align-self: stretch; margin: 8px 0; }
+    .stat-label { font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.55); letter-spacing: 0.05em; margin-bottom: 2px; text-transform: uppercase; }
+    .stat-value { font-size: 20px; font-weight: 800; color: white; line-height: 1; }
+    .stat-unit { font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.45); margin-top: 2px; }
+    #bill-id-display { font-family: 'Courier New', monospace; font-size: 11px; font-weight: 700; color: white; letter-spacing: 0.5px; }
+
+    /* ─── SEARCH ─────────────────────────────────── */
+    .search-wrap {
+      position: relative; margin: 12px 16px 6px; flex-shrink: 0;
+    }
+    .search-input {
+      width: 100%; padding: 13px 44px 13px 46px;
+      background: white; border: 2px solid #FED7AA; border-radius: 16px;
+      font-family: 'Sarabun', sans-serif; font-size: 14px; color: #1f2937;
+      outline: none; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .search-input:focus { border-color: #F97316; box-shadow: 0 0 0 3px rgba(249,115,22,0.14); }
+    .search-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: #CBD5E1; font-size: 17px; pointer-events: none; }
+    .search-clear {
+      position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+      color: #94A3B8; font-size: 18px; cursor: pointer; display: none;
+      background: white; border-radius: 50%; border: none; padding: 0; line-height: 1;
+    }
+
+    /* ─── DROPDOWN ───────────────────────────────── */
+    #search-dropdown {
+      position: absolute; top: calc(100% + 6px); left: 0; right: 0;
+      background: white; border: 2px solid #FED7AA; border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.13); z-index: 50;
+      max-height: 280px; overflow-y: auto;
+    }
+    .dd-header {
+      padding: 7px 14px; font-size: 10px; font-weight: 700; color: #9CA3AF;
+      background: #FAFAF9; border-bottom: 1px solid #F5F0EB;
+      border-radius: 14px 14px 0 0;
+    }
+    .dd-item {
+      padding: 11px 14px; border-bottom: 1px solid #FDF5EE;
+      display: flex; justify-content: space-between; align-items: center;
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .dd-item:last-child { border-bottom: none; }
+    .dd-item:active { background: #FFF7ED; }
+    .dd-name { font-weight: 700; font-size: 14px; color: #1F2937; line-height: 1.3; }
+    .dd-name mark { background: #FEF3C7; color: #92400E; border-radius: 3px; padding: 0 2px; font-weight: 800; font-style: normal; }
+    .dd-code { font-size: 11px; color: #F97316; font-family: monospace; margin-top: 2px; }
+    .dd-unit { font-size: 11px; font-weight: 700; background: #F3F4F6; border: 1px solid #E5E7EB; padding: 4px 10px; border-radius: 8px; color: #374151; flex-shrink: 0; margin-left: 10px; }
+
+    /* ─── ITEM CARDS ─────────────────────────────── */
+    .item-card {
+      background: white; border-radius: 18px; margin-bottom: 9px;
+      box-shadow: 0 1px 5px rgba(0,0,0,0.05); border: 1px solid #F5E8DC;
+      overflow: hidden; transition: transform 0.12s;
+    }
+    .item-card:active { transform: scale(0.99); }
+    .card-layout { display: flex; align-items: stretch; }
+    .card-accent { width: 5px; background: linear-gradient(180deg, #F97316, #EF4444); flex-shrink: 0; }
+    .card-body-inner { flex: 1; padding: 12px 13px 12px 11px; }
+
+    @keyframes flash-in {
+      0%   { background-color: #FFF7ED; transform: scale(1.012); }
+      100% { background-color: white;   transform: scale(1); }
+    }
+    .row-highlight { animation: flash-in 0.7s ease-out; }
+
+    .qty-row { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; padding-top: 9px; border-top: 1px solid #F9F0E8; }
+    .qty-btn {
+      width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+      border-radius: 12px; font-size: 15px; font-weight: 700;
+      transition: all 0.1s; cursor: pointer; border: none;
+    }
+    .qty-btn-minus { background: #FFF7ED; color: #EA580C; border: 1.5px solid #FED7AA; }
+    .qty-btn-minus:active { background: #FFEDD5; transform: scale(0.93); }
+    .qty-btn-plus  { background: #F97316; color: white; box-shadow: 0 3px 10px rgba(249,115,22,0.28); }
+    .qty-btn-plus:active  { background: #EA580C; transform: scale(0.93); }
+    .qty-display { font-size: 26px; font-weight: 800; color: #C2410C; min-width: 56px; text-align: center; cursor: pointer; }
+
+    /* ─── QTY POPUP CHIPS ────────────────────────── */
+    .swal-custom-input {
+      width: 100% !important; text-align: center; font-size: 2.2rem !important;
+      font-weight: 800; padding: 10px; border-radius: 14px;
+      border: 2px solid #F97316; outline: none; color: #C2410C;
+      font-family: 'Sarabun', sans-serif;
+    }
+    .swal-unit-btn {
+      background: #FFF7ED; color: #EA580C; border: 1px solid #FED7AA;
+      padding: 8px 16px; border-radius: 20px; font-weight: bold; font-size: 14px;
+      transition: all 0.2s; white-space: nowrap; flex-shrink: 0;
+      font-family: 'Sarabun', sans-serif; cursor: pointer;
+    }
+    .swal-unit-btn.active { background: #EA580C; color: white; border-color: #EA580C; box-shadow: 0 2px 8px rgba(234,88,12,0.3); }
+    .chip-row { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; margin: 10px 0 6px; }
+    .qty-chip {
+      background: #FFF7ED; color: #EA580C; border: 1.5px solid #FED7AA;
+      padding: 8px 0; border-radius: 50px; font-weight: 800; font-size: 15px;
+      cursor: pointer; transition: all 0.15s; min-width: 50px; text-align: center;
+      font-family: 'Sarabun', sans-serif;
+    }
+    .qty-chip.selected, .qty-chip:active { background: #EA580C; color: white; border-color: #EA580C; transform: scale(0.95); }
+
+    /* ─── BOTTOM NAV ─────────────────────────────── */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; background: white;
+      padding: 10px 14px; padding-bottom: calc(10px + env(safe-area-inset-bottom));
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.07); z-index: 30;
+      display: flex; gap: 8px; align-items: center;
+    }
+    .nav-icon-btn {
+      width: 52px; height: 52px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      border-radius: 14px; background: #F8F8F7; border: 1px solid #E8E3DD;
+      color: #7C7167; font-size: 10px; gap: 2px; cursor: pointer;
+      flex-shrink: 0; transition: all 0.15s; font-family: 'Sarabun', sans-serif;
+    }
+    .nav-icon-btn i { font-size: 20px; }
+    .nav-icon-btn:active { transform: scale(0.93); background: #F0EBE5; }
+    .undo-btn { color: #6366F1; border-color: #E0E7FF; background: #EEF2FF; }
+    .undo-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+    .btn-send {
+      flex: 1; height: 52px;
+      background: linear-gradient(130deg, #F97316 0%, #DC2626 100%);
+      color: white; font-weight: 800; font-size: 16px; border-radius: 16px;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      box-shadow: 0 4px 14px rgba(249,115,22,0.32);
+      transition: all 0.2s; border: none; cursor: pointer;
+      font-family: 'Sarabun', sans-serif;
+    }
+    .btn-send:disabled { background: #E5E7EB; color: #9CA3AF; box-shadow: none; cursor: not-allowed; }
+    .btn-send:not(:disabled):active { transform: scale(0.97); }
+
+    /* ─── FAB CAMERA ─────────────────────────────── */
+    .fab-camera {
+      position: fixed; bottom: 88px; right: 16px;
+      width: 58px; height: 58px; border-radius: 50%;
+      background: #EF4444; color: white;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px; box-shadow: 0 4px 16px rgba(239,68,68,0.4);
+      z-index: 40; border: 3px solid white; transition: 0.15s; cursor: pointer;
+    }
+    .fab-camera:active { transform: scale(0.9); }
+
+    /* ─── CAMERA MODAL ───────────────────────────── */
+    #reader { width: 100%; height: 100%; border: none !important; background-color: #000; }
+    #reader video { object-fit: cover !important; width: 100% !important; height: 100% !important; display: block; }
+    #qr-shaded-region { display: none !important; }
+    .laser-line { position: absolute; left: 0; width: 100%; height: 3px; background-color: #EF4444; box-shadow: 0 0 15px 3px rgba(239,68,68,0.8); animation: scan-laser 2s infinite linear; }
+    @keyframes scan-laser { 0% { top: 0; } 50% { top: 100%; } 100% { top: 0; } }
+
+    /* ─── LOADER ─────────────────────────────────── */
+    #loader-screen {
+      position: fixed; inset: 0; background: rgba(255,255,255,0.98); z-index: 100;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      backdrop-filter: blur(5px); transition: opacity 0.5s;
+    }
+
+    /* ─── EMPTY STATE ────────────────────────────── */
+    .empty-state { display: flex; flex-direction: column; align-items: center; padding: 60px 20px; text-align: center; }
+  </style>
+</head>
+<body style="display:flex; flex-direction:column; height:100dvh; overflow:hidden;">
+
+  <input type="file" id="file-loader" accept=".json" class="hidden" onchange="importFromFile(event)">
+
+  <!-- LOADER -->
+  <div id="loader-screen">
+    <i class="fas fa-boxes" style="font-size:56px; color:#F97316; margin-bottom:16px;" class="animate-bounce"></i>
+    <h2 style="font-size:18px; font-weight:800; color:#1F2937;">กำลังโหลดฐานข้อมูล...</h2>
+    <p id="db-status-text" style="font-size:13px; color:#9CA3AF; margin-top:8px;">โปรดรอสักครู่</p>
+  </div>
+
+  <!-- HEADER -->
+  <div class="app-header">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:5px;">
+          <i class="fas fa-barcode" style="color:rgba(255,255,255,0.8); font-size:18px;"></i>
+          <h1 style="font-size:20px; font-weight:800; color:white; letter-spacing:-0.5px;">SENDER SCAN</h1>
+        </div>
+        <div id="mqtt-status" class="mqtt-badge" onclick="connectMQTT()">
+          <i class="fas fa-circle" style="font-size:7px; color:#FCA5A5;"></i>ออฟไลน์ (คลิกเชื่อมต่อ)
+        </div>
+      </div>
+      <button onclick="showManageMenu()"
+        style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.2); color:white; padding:8px 14px; border-radius:12px; font-weight:700; font-size:13px; font-family:'Sarabun',sans-serif; cursor:pointer;">
+        <i class="fas fa-cog" style="margin-right:5px;"></i>จัดการบิล
+      </button>
+    </div>
+
+    <!-- Picker Bar -->
+    <div class="picker-bar" onclick="setPickerName()">
+      <div style="display:flex; align-items:center; gap:8px; color:white; font-size:13px;">
+        <i class="fas fa-user" style="color:#FCA5A5; font-size:14px;"></i>
+        <span style="color:rgba(255,255,255,0.65);">ผู้จัด:</span>
+        <span id="picker-name-display" style="font-weight:700; color:white;">ยังไม่ระบุชื่อ</span>
+      </div>
+      <i class="fas fa-chevron-down" style="color:rgba(255,255,255,0.45); font-size:11px;"></i>
+    </div>
+
+    <!-- Stats Row -->
+    <div class="stats-row">
+      <div class="stat-item">
+        <div class="stat-label">รหัสบิล</div>
+        <div id="bill-id-display">-</div>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat-item">
+        <div class="stat-label">รายการ</div>
+        <div class="stat-value"><span id="item-count">0</span></div>
+        <div class="stat-unit">SKU</div>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat-item">
+        <div class="stat-label">รวมทั้งหมด</div>
+        <div class="stat-value"><span id="total-qty">0</span></div>
+        <div class="stat-unit">ชิ้น</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SEARCH -->
+  <div class="search-wrap">
+    <i class="fas fa-search search-icon"></i>
+    <input type="text" id="manual-input" class="search-input"
+      placeholder="พิมพ์ชื่อสินค้า หรือยิงบาร์โค้ด..."
+      autocomplete="off" inputmode="search" onfocus="this.select()">
+    <button id="clear-input-btn" class="search-clear" onclick="clearSearchInput()">
+      <i class="fas fa-times-circle"></i>
+    </button>
+    <div id="search-dropdown" class="hidden"></div>
+  </div>
+
+  <!-- ITEMS LIST -->
+  <div style="flex:1; overflow-y:auto; padding:4px 14px 120px;" id="scroll-area">
+    <div id="items-list"></div>
+  </div>
+
+  <!-- FAB CAMERA -->
+  <button onclick="startCamera()" class="fab-camera"><i class="fas fa-qrcode"></i></button>
+
+  <!-- BOTTOM NAV -->
+  <div class="bottom-nav">
+    <button onclick="showHistory()" class="nav-icon-btn" title="ประวัติ">
+      <i class="fas fa-history"></i>
+      <span>ประวัติ</span>
+    </button>
+    <button id="undo-btn" onclick="undoLastAction()" class="nav-icon-btn undo-btn" disabled title="เลิกทำ">
+      <i class="fas fa-undo"></i>
+      <span>เลิกทำ</span>
+    </button>
+    <button onclick="submitBillToHub()" id="btn-submit" disabled class="btn-send">
+      สแกนสินค้าเพื่อเริ่ม
+    </button>
+  </div>
+
+  <!-- CAMERA MODAL -->
+  <div id="camera-modal" class="hidden fixed inset-0 bg-black z-50" style="display:none; flex-direction:column;">
+    <div style="position:absolute; top:0; left:0; right:0; padding:14px 14px; padding-top:max(14px,env(safe-area-inset-top)); z-index:20; display:flex; justify-content:space-between; align-items:center; background:linear-gradient(to bottom,rgba(0,0,0,0.8),transparent);">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="color:white; font-weight:700; font-size:13px; background:#DC2626; padding:6px 12px; border-radius:20px; border:1px solid rgba(255,255,255,0.2);">
+          <i class="fas fa-barcode" style="margin-right:5px;"></i>เล็งบาร์โค้ดในกรอบแดง
+        </span>
+        <span style="color:white; font-weight:700; font-size:12px; background:rgba(0,0,0,0.5); padding:5px 10px; border-radius:20px;">
+          <i class="fas fa-check" style="color:#4ADE80; margin-right:4px;"></i><span id="cam-count-val">0</span> รายการ
+        </span>
+      </div>
+      <button onclick="stopCamera()" style="width:40px; height:40px; background:rgba(255,255,255,0.15); border-radius:50%; color:white; font-size:20px; display:flex; align-items:center; justify-content:center; border:none; cursor:pointer; font-family:'Sarabun',sans-serif;">&times;</button>
+    </div>
+    <div style="flex:1; position:relative; background:#000;">
+      <div id="reader" style="position:absolute; inset:0;"></div>
+      <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:10;">
+        <div style="width:280px; height:130px; border:2px solid rgba(255,255,255,0.2); border-radius:16px; position:relative; overflow:hidden; box-shadow:0 0 0 9999px rgba(0,0,0,0.6);">
+          <div style="position:absolute; top:0; left:0; width:24px; height:24px; border-top:4px solid #EF4444; border-left:4px solid #EF4444; border-radius:16px 0 0 0;"></div>
+          <div style="position:absolute; top:0; right:0; width:24px; height:24px; border-top:4px solid #EF4444; border-right:4px solid #EF4444; border-radius:0 16px 0 0;"></div>
+          <div style="position:absolute; bottom:0; left:0; width:24px; height:24px; border-bottom:4px solid #EF4444; border-left:4px solid #EF4444; border-radius:0 0 0 16px;"></div>
+          <div style="position:absolute; bottom:0; right:0; width:24px; height:24px; border-bottom:4px solid #EF4444; border-right:4px solid #EF4444; border-radius:0 0 16px 0;"></div>
+          <div class="laser-line"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CACHE_BUSTER    = "&t=" + new Date().getTime();
+    const CLOUD_DB_URL    = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSF-0v8K7CwUzsuHEbGsXJ3Ga4c2MU6jiIYzqwrmKLCR3xBP5jgDkhBuFWQz3u7Xq3JEDJZsbYQodBX/pub?gid=857533628&single=true&output=csv" + CACHE_BUSTER;
+    const MQTT_BROKER     = 'wss://broker.emqx.io:8084/mqtt';
+
+    let masterDb   = [];
+    let globalUnits = ["ชิ้น","แพ็ค","ลัง","กล่อง","หีบ"];
+
+    let currentItems  = JSON.parse(localStorage.getItem('sm_current_items')) || [];
+    let currentBillId = localStorage.getItem('sm_current_bill') || "";
+    let senderHistory = JSON.parse(localStorage.getItem('sm_history_log'))   || [];
+    let pickerName    = localStorage.getItem('sm_picker_name') || "";
+    let pickerPresets = JSON.parse(localStorage.getItem('sm_picker_presets')) || [];
+
+    // undo stack: each entry is a full snapshot of currentItems before the action
+    let undoStack = [];
+
+    let client; let html5QrCode; let lastScanTime = 0;
+    let pendingMsgId = null; let ackTimeout = null;
+    let audioCtx = null;
+
+    /* ══════════════════════════════════════════════
+       AUDIO
+    ══════════════════════════════════════════════ */
+    function initAudio() {
+      if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    document.body.addEventListener('touchstart', initAudio, { once:true });
+    document.body.addEventListener('click',      initAudio, { once:true });
+
+    function playSound(type) {
+      try {
+        initAudio();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        if      (type==='error')   { osc.type='sawtooth'; osc.frequency.value=150; gain.gain.setValueAtTime(0.5,audioCtx.currentTime); osc.start(); setTimeout(()=>osc.stop(),300); }
+        else if (type==='success') { osc.type='sine';     osc.frequency.value=800; gain.gain.setValueAtTime(0.5,audioCtx.currentTime); osc.start(); setTimeout(()=>osc.stop(),100); }
+        else if (type==='warning') { osc.type='square';   osc.frequency.value=400; gain.gain.setValueAtTime(0.3,audioCtx.currentTime); osc.start(); setTimeout(()=>osc.stop(),150); }
+      } catch(e) {}
+    }
+
+    function getThaiDateTime() {
+      const d = new Date();
+      const months = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+      return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()+543} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} น.`;
+    }
+
+    /* ══════════════════════════════════════════════
+       UNDO
+    ══════════════════════════════════════════════ */
+    function pushUndo() {
+      undoStack.push(JSON.parse(JSON.stringify(currentItems)));
+      if (undoStack.length > 15) undoStack.shift();
+      document.getElementById('undo-btn').disabled = false;
+    }
+
+    window.undoLastAction = function() {
+      if (!undoStack.length) return;
+      currentItems = undoStack.pop();
+      document.getElementById('undo-btn').disabled = undoStack.length === 0;
+      saveLocalData();
+      playSound('warning');
+      Swal.fire({ toast:true, position:'top', icon:'info', title:'เลิกทำแล้ว', showConfirmButton:false, timer:900 });
+    };
+
+    /* ══════════════════════════════════════════════
+       PICKER NAME (with presets)
+    ══════════════════════════════════════════════ */
+    window.setPickerName = function() {
+      let presetsHtml = '';
+      if (pickerPresets.length > 0) {
+        presetsHtml = `<div style="margin-bottom:12px; text-align:left;">
+          <div style="font-size:11px; font-weight:700; color:#9CA3AF; margin-bottom:7px;">เลือกจากรายชื่อที่บันทึกไว้:</div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center;">
+            ${pickerPresets.map(p=>`<button type="button" onclick="selectPickerPreset('${p.replace(/'/g,"\\'")}');return false;"
+              style="background:#FFF7ED; color:#EA580C; border:1.5px solid #FED7AA; padding:7px 16px; border-radius:20px; font-family:'Sarabun',sans-serif; font-weight:700; font-size:13px; cursor:pointer;">${p}</button>`).join('')}
+          </div>
+          <hr style="border:none; border-top:1px solid #F3F4F6; margin:12px 0 4px;">
+        </div>`;
+      }
+      Swal.fire({
+        title: 'ชื่อพนักงานจัดของ',
+        html: `${presetsHtml}
+          <input id="picker-input" class="swal2-input" placeholder="พิมพ์ชื่อใหม่..." value="${pickerName}" style="font-family:'Sarabun',sans-serif;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:#6B7280; margin-top:10px; cursor:pointer; justify-content:center;">
+            <input type="checkbox" id="save-preset-cb" style="width:16px; height:16px; accent-color:#F97316;">
+            บันทึกชื่อนี้ไว้ใช้ครั้งหน้า
+          </label>`,
+        showCancelButton: true, confirmButtonColor: '#F97316',
+        confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก',
+        didOpen: () => { setTimeout(() => { const inp=document.getElementById('picker-input'); if(inp){inp.focus();inp.select();} },100); }
+      }).then(result => {
+        if (result.isConfirmed) {
+          const val = document.getElementById('picker-input').value.trim() || "ไม่ระบุชื่อ";
+          const save = document.getElementById('save-preset-cb').checked;
+          pickerName = val;
+          localStorage.setItem('sm_picker_name', pickerName);
+          document.getElementById('picker-name-display').innerText = pickerName;
+          if (save && !pickerPresets.includes(val)) {
+            pickerPresets.push(val);
+            localStorage.setItem('sm_picker_presets', JSON.stringify(pickerPresets));
+          }
+        }
+      });
+    };
+
+    window.selectPickerPreset = function(name) {
+      Swal.close();
+      pickerName = name;
+      localStorage.setItem('sm_picker_name', pickerName);
+      document.getElementById('picker-name-display').innerText = pickerName;
+      Swal.fire({ toast:true, position:'top', icon:'success', title:`ผู้จัด: ${pickerName}`, showConfirmButton:false, timer:1200 });
+    };
+
+    /* ══════════════════════════════════════════════
+       DATABASE LOAD
+    ══════════════════════════════════════════════ */
+    Papa.parse(CLOUD_DB_URL, {
+      download: true, header: true, skipEmptyLines: true,
+      transformHeader: h => h.trim().replace(/^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,""),
+      complete(results) {
+        masterDb = results.data.map(row => {
+          let barcode = String(row['บาร์โค้ด']||row['Barcode']||row['barcode']||row['รหัสแท่ง']||row['รหัสสินค้า']||row[Object.keys(row)[0]]||"").trim();
+          let name    = String(row['ชื่อสินค้า']||row['รายละเอียด']||row['ชื่อ']||row['สินค้า']||row['รายการ']||row['Name']||row['Description']||row['Item']||row[Object.keys(row)[1]]||"ไม่มีชื่อสินค้า").trim();
+          let unit    = String(row['หน่วยนับ']||row['หน่วย']||row['Unit']||"ชิ้น").trim();
+          let posCode = String(row['รหัสสินค้า']||row['posCode']||row['Code']||row['SKU']||row['รหัส']||barcode).trim();
+          return { Barcode:barcode, Name:name, Unit:unit, posCode:posCode,
+                   _search_bc:barcode.toLowerCase(), _search_pc:posCode.toLowerCase(), _search_name:name.toLowerCase() };
+        });
+        const ls = document.getElementById('loader-screen');
+        ls.style.opacity = '0';
+        setTimeout(() => ls.style.display = 'none', 500);
+        document.getElementById('picker-name-display').innerText = pickerName || "คลิกเพื่อระบุชื่อ";
+        if (!currentBillId) createNewBill(true); else updateUI();
+        connectMQTT();
+      },
+      error() {
+        document.getElementById('db-status-text').textContent = "โหลดข้อมูลล้มเหลว กรุณารีเฟรชแอปใหม่";
+        document.getElementById('db-status-text').style.color = '#EF4444';
+      }
+    });
+
+    /* ══════════════════════════════════════════════
+       SAVE / UPDATE UI
+    ══════════════════════════════════════════════ */
+    function saveLocalData() {
+      localStorage.setItem('sm_current_items', JSON.stringify(currentItems));
+      localStorage.setItem('sm_current_bill',  currentBillId);
+      updateUI();
+    }
+
+    function updateUI() {
+      document.getElementById('bill-id-display').innerText = currentBillId || '-';
+      document.getElementById('item-count').innerText = currentItems.length;
+      const totalQty = currentItems.reduce((s,i) => s + (i.reqQty||0), 0);
+      document.getElementById('total-qty').innerText = totalQty;
+
+      const camEl = document.getElementById('cam-count-val');
+      if (camEl) camEl.innerText = currentItems.length;
+
+      const btn = document.getElementById('btn-submit');
+      if (currentItems.length > 0) {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fas fa-desktop" style="font-size:18px;"></i> ส่งเข้าคอม (วงเวียน)`;
+        btn.classList.remove('opacity-50');
+      } else {
+        btn.disabled = true;
+        btn.innerHTML = 'สแกนสินค้าเพื่อเริ่ม';
+      }
+
+      const container = document.getElementById('items-list');
+      if (currentItems.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <i class="fas fa-box-open" style="font-size:52px; color:#D6CCBF; margin-bottom:14px;"></i>
+            <p style="font-weight:800; color:#9CA3AF; font-size:16px;">ยังไม่มีสินค้าในกล่อง</p>
+            <p style="color:#C4BAB2; font-size:13px; margin-top:6px;">ยิงบาร์โค้ด หรือพิมพ์ค้นหาสินค้าด้านบน</p>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = currentItems.map((item, idx) => `
+        <div id="scard-${idx}" class="item-card">
+          <div class="card-layout">
+            <div class="card-accent"></div>
+            <div class="card-body-inner">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; cursor:pointer;" onclick="editItem(${idx})">
+                <div style="flex:1; padding-right:8px;">
+                  <div style="font-weight:800; font-size:15px; color:#1F2937; line-height:1.3; margin-bottom:3px;">${item.name}</div>
+                  <div style="font-size:10px; font-family:monospace; color:#A8A29E; letter-spacing:0.5px;">POS: ${item.posCode}</div>
+                </div>
+                <div style="font-size:11px; font-weight:700; color:#EA580C; background:#FFF7ED; border:1px solid #FED7AA; padding:4px 10px; border-radius:20px; white-space:nowrap; flex-shrink:0;">${item.unit}</div>
+              </div>
+              <div class="qty-row">
+                <span style="font-size:11px; font-weight:700; color:#C4B5A5;">จำนวน</span>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <button onclick="updateQty(${idx},-1,event)" class="qty-btn qty-btn-minus"><i class="fas fa-minus" style="font-size:14px;"></i></button>
+                  <div class="qty-display" onclick="editItem(${idx})">${item.reqQty}</div>
+                  <button onclick="updateQty(${idx},1,event)" class="qty-btn qty-btn-plus"><i class="fas fa-plus" style="font-size:14px;"></i></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`).join('');
+    }
+
+    /* ══════════════════════════════════════════════
+       SEARCH / DROPDOWN
+    ══════════════════════════════════════════════ */
+    const searchInput    = document.getElementById('manual-input');
+    const clearBtn       = document.getElementById('clear-input-btn');
+    const searchDropdown = document.getElementById('search-dropdown');
+
+    function hideDropdown() { searchDropdown.classList.add('hidden'); searchDropdown.innerHTML = ''; }
+
+    function highlight(text, q) {
+      if (!q) return text;
+      const esc = q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      return text.replace(new RegExp(`(${esc})`, 'gi'), '<mark>$1</mark>');
+    }
+
+    function showDropdownResults(matches, query) {
+      if (!matches || !matches.length) { hideDropdown(); return; }
+      window.tempSearchResults = matches;
+      let html = `<div class="dd-header"><i class="fas fa-list" style="margin-right:4px;"></i>พบ ${matches.length} รายการ — แตะเพื่อเลือก</div>`;
+      matches.slice(0,10).forEach((m, idx) => {
+        html += `<div class="dd-item" onclick="selectDropdownResult(${idx})">
+          <div style="flex:1; min-width:0;">
+            <div class="dd-name">${highlight(m.Name, query)}</div>
+            <div class="dd-code">${m.Barcode||m.posCode}</div>
+          </div>
+          <div class="dd-unit">${m.Unit}</div>
+        </div>`;
+      });
+      searchDropdown.innerHTML = html;
+      searchDropdown.classList.remove('hidden');
+    }
+
+    window.selectDropdownResult = function(idx) {
+      if (!window.tempSearchResults?.[idx]) return;
+      const item = window.tempSearchResults[idx];
+      searchInput.value = item.Name;
+      clearBtn.style.display = 'block';
+      hideDropdown();
+      setTimeout(() => processScannedItem(item), 50);
+    };
+
+    searchInput.addEventListener('input', function() {
+      clearBtn.style.display = this.value.length > 0 ? 'block' : 'none';
+      const val = this.value.trim();
+      if (val.length < 2) { hideDropdown(); return; }
+      const cval = val.toLowerCase();
+      if (masterDb.find(i => i._search_bc===cval || i._search_pc===cval)) { hideDropdown(); return; }
+      showDropdownResults(masterDb.filter(i => i._search_bc.includes(cval)||i._search_name.includes(cval)||i._search_pc.includes(cval)), val);
+    });
+
+    searchInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = this.value.trim();
+        if (!val) return;
+        if (!searchDropdown.classList.contains('hidden') && window.tempSearchResults?.length) { selectDropdownResult(0); return; }
+        searchItem(val);
+      }
+      if (e.key === 'Escape') hideDropdown();
+    });
+
+    document.addEventListener('click', e => { if (!searchDropdown.contains(e.target) && e.target !== searchInput) hideDropdown(); });
+
+    window.clearSearchInput = function() { searchInput.value=''; clearBtn.style.display='none'; hideDropdown(); searchInput.focus(); };
+
+    function searchItem(query) {
+      const cq = query.toLowerCase().trim();
+      if (!cq) return;
+      const exact = masterDb.find(i => i._search_bc===cq || i._search_pc===cq);
+      if (exact) { hideDropdown(); processScannedItem(exact); return; }
+      const matches = masterDb.filter(i => i._search_bc.includes(cq)||i._search_name.includes(cq)||i._search_pc.includes(cq));
+      if (!matches.length) {
+        playSound('error');
+        Swal.fire({ toast:true, position:'top', icon:'error', title:'ไม่พบสินค้า', showConfirmButton:false, timer:1500 });
+        searchInput.focus(); searchInput.select();
+      } else if (matches.length === 1) {
+        hideDropdown(); processScannedItem(matches[0]);
+      } else {
+        playSound('warning'); showDropdownResults(matches, query); searchInput.focus();
+      }
+    }
+
+    /* ══════════════════════════════════════════════
+       BARCODE (from camera)
+    ══════════════════════════════════════════════ */
+    function processBarcode(barcode) {
+      const cb = barcode.toLowerCase().trim();
+      const item = masterDb.find(m => m._search_bc===cb || m._search_pc===cb);
+      if (item) { processScannedItem(item, true); return; }
+      const isCam = !document.getElementById('camera-modal').classList.contains('hidden');
+      if (isCam) html5QrCode.pause();
+      playSound('error');
+      Swal.fire({ icon:'error', title:'ไม่พบในระบบ', text:`บาร์โค้ด: ${barcode}` }).then(() => { if(isCam) html5QrCode.resume(); });
+    }
+
+    /* ══════════════════════════════════════════════
+       PROCESS SCANNED ITEM
+       - ซ้ำ → +1 ทันที + toast "แก้ไขยอด"
+       - ใหม่ → popup ระบุยอด
+    ══════════════════════════════════════════════ */
+    function processScannedItem(dbItem, fromScanner=false) {
+      const isCam = !document.getElementById('camera-modal').classList.contains('hidden');
+      if (isCam) html5QrCode.pause();
+      hideDropdown();
+
+      const posCode = dbItem.posCode || dbItem.Barcode;
+      const existingIdx = currentItems.findIndex(i =>
+        i.posCode === posCode ||
+        i.name.trim().toLowerCase() === dbItem.Name.trim().toLowerCase()
+      );
+
+      if (existingIdx > -1) {
+        // ── ซ้ำ: +1 ทันที ──
+        pushUndo();
+        currentItems[existingIdx].reqQty += 1;
+        saveLocalData();
+        playSound('success');
+        flashCard(existingIdx);
+        const ei = existingIdx;
+        Swal.fire({
+          toast: true, position: 'top', icon: 'success',
+          title: `+1 → ${dbItem.Name}`,
+          html: `<span style="font-family:'Sarabun',sans-serif; font-size:13px;">
+                   ยอดรวม <b style="color:#EA580C;">${currentItems[ei].reqQty}</b> ${currentItems[ei].unit}
+                   &nbsp;·&nbsp;
+                   <a href="#" onclick="Swal.close();setTimeout(()=>editItem(${ei}),100);return false;" style="color:#3B82F6;font-weight:700;">แก้ไขยอด</a>
+                 </span>`,
+          showConfirmButton: false, timer: 3000
+        });
+        if (isCam) html5QrCode.resume();
+      } else {
+        // ── ใหม่: popup ──
+        playSound('success');
+        showQuantityPopup(dbItem, posCode, 1, dbItem.Unit||"ชิ้น", -1, isCam);
+      }
+    }
+
+    /* ══════════════════════════════════════════════
+       QUANTITY POPUP  (chips + Enter = confirm)
+    ══════════════════════════════════════════════ */
+    const CHIPS = [1, 2, 3, 5, 10, 20];
+
+    function buildChipHtml(selected) {
+      return '<div class="chip-row">' + CHIPS.map(c =>
+        `<button class="qty-chip${c===selected?' selected':''}" type="button" onclick="setQtyChip(${c},this)">${c}</button>`
+      ).join('') + '</div>';
+    }
+
+    function buildUnitHtml(units, active) {
+      let h = '<div style="margin:10px 0 6px;font-size:12px;font-weight:700;color:#9CA3AF;text-align:left;">เลือกหน่วยนับ:</div>';
+      h += '<div class="flex overflow-x-auto pb-2 gap-2 hide-scrollbar" style="-webkit-overflow-scrolling:touch;">';
+      units.forEach(u => { h += `<button class="swal-unit-btn ${u===active?'active':''}" onclick="changeUnitTemp('${u}')">${u}</button>`; });
+      return h + '</div>';
+    }
+
+    function getUnitsFor(name, fallback) {
+      const units = [...new Set(masterDb.filter(db => db.Name.trim().toLowerCase()===name.trim().toLowerCase() && db.Unit).map(db=>db.Unit))];
+      return units.length ? units : [fallback, ...globalUnits];
+    }
+
+    function showQuantityPopup(dbItem, posCode, startVal, curUnit, existingIdx, isCam) {
+      const baseUnit = curUnit || dbItem.Unit || "ชิ้น";
+      const units    = getUnitsFor(dbItem.Name, baseUnit);
+      window.tempSelectedUnit = baseUnit;
+
+      Swal.fire({
+        title: 'ระบุยอดเบิก',
+        html: `<div style="font-weight:800;color:#1F2937;font-size:15px;margin-bottom:3px;line-height:1.3;">${dbItem.Name}</div>
+               <div style="font-size:10px;color:#9CA3AF;margin-bottom:6px;">รหัส POS: ${posCode}</div>
+               ${buildChipHtml(startVal)}
+               <input type="number" id="quick-qty" class="swal-custom-input" value="${startVal}" min="1">
+               ${buildUnitHtml(units, baseUnit)}`,
+        showCancelButton: true, confirmButtonColor: '#F97316',
+        confirmButtonText: 'บันทึกยอด', cancelButtonText: 'ยกเลิก',
+        didOpen() {
+          setTimeout(() => { const inp=document.getElementById('quick-qty'); if(inp){inp.focus();inp.select();} }, 100);
+          document.getElementById('quick-qty').addEventListener('keydown', e => { if(e.key==='Enter'){e.preventDefault();Swal.clickConfirm();} });
+        }
+      }).then(r => {
+        if (r.isConfirmed) {
+          pushUndo();
+          const finalVal = parseInt(document.getElementById('quick-qty').value)||1;
+          let finalBarcode = dbItem.Barcode, finalPosCode = posCode;
+          if (window.tempSelectedUnit !== dbItem.Unit) {
+            const match = masterDb.find(db => db.Name.trim().toLowerCase()===dbItem.Name.trim().toLowerCase() && db.Unit===window.tempSelectedUnit);
+            if (match) { finalBarcode=match.Barcode; finalPosCode=match.posCode||match.Barcode; }
+          }
+          if (existingIdx > -1) {
+            currentItems[existingIdx].reqQty  = finalVal;
+            currentItems[existingIdx].unit    = window.tempSelectedUnit;
+            currentItems[existingIdx].barcode = finalBarcode;
+            currentItems[existingIdx].posCode = finalPosCode;
+          } else {
+            currentItems.unshift({ barcode:finalBarcode, original_barcode:dbItem.Barcode, name:dbItem.Name, unit:window.tempSelectedUnit, reqQty:finalVal, posCode:finalPosCode });
+          }
+          saveLocalData();
+          flashCard(existingIdx > -1 ? existingIdx : 0);
+        }
+        hideDropdown();
+        setTimeout(() => { searchInput.focus(); searchInput.select(); }, 150);
+        if (isCam) html5QrCode.resume();
+      });
+    }
+
+    window.setQtyChip = function(val, el) {
+      const inp = document.getElementById('quick-qty');
+      if (inp) inp.value = val;
+      document.querySelectorAll('.qty-chip').forEach(b => b.classList.remove('selected'));
+      if (el) el.classList.add('selected');
+    };
+
+    window.changeUnitTemp = function(newUnit) {
+      window.tempSelectedUnit = newUnit;
+      document.querySelectorAll('.swal-unit-btn').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+    };
+
+    /* ══════════════════════════════════════════════
+       EDIT ITEM (tap card)
+    ══════════════════════════════════════════════ */
+    window.editItem = function(idx) {
+      const item  = currentItems[idx];
+      const units = getUnitsFor(item.name, item.unit);
+      window.tempSelectedUnit = item.unit;
+
+      Swal.fire({
+        title: 'แก้ไขรายการ',
+        html: `<div style="font-weight:800;color:#1F2937;font-size:15px;margin-bottom:8px;line-height:1.3;">${item.name}</div>
+               ${buildChipHtml(item.reqQty)}
+               <input type="number" id="quick-qty" class="swal-custom-input" value="${item.reqQty}" min="1">
+               ${buildUnitHtml(units, item.unit)}`,
+        showCancelButton:true, showDenyButton:true,
+        confirmButtonColor:'#F97316', denyButtonColor:'#EF4444',
+        confirmButtonText:'บันทึก', denyButtonText:'ลบทิ้ง', cancelButtonText:'ยกเลิก',
+        didOpen() {
+          setTimeout(() => { const inp=document.getElementById('quick-qty'); if(inp){inp.focus();inp.select();} }, 100);
+          document.getElementById('quick-qty').addEventListener('keydown', e => { if(e.key==='Enter'){e.preventDefault();Swal.clickConfirm();} });
+        }
+      }).then(r => {
+        if (r.isConfirmed) {
+          pushUndo();
+          currentItems[idx].reqQty = parseInt(document.getElementById('quick-qty').value)||1;
+          if (window.tempSelectedUnit !== currentItems[idx].unit) {
+            const match = masterDb.find(db => db.Name.trim().toLowerCase()===currentItems[idx].name.trim().toLowerCase() && db.Unit===window.tempSelectedUnit);
+            if (match) { currentItems[idx].barcode=match.Barcode; currentItems[idx].posCode=match.posCode||match.Barcode; }
+          }
+          currentItems[idx].unit = window.tempSelectedUnit;
+          saveLocalData();
+          flashCard(idx);
+        } else if (r.isDenied) {
+          pushUndo();
+          currentItems.splice(idx, 1);
+          saveLocalData();
+        }
+        hideDropdown();
+        setTimeout(() => { searchInput.focus(); searchInput.select(); }, 150);
+      });
+    };
+
+    /* ══════════════════════════════════════════════
+       UPDATE QTY (inline +/-)
+    ══════════════════════════════════════════════ */
+    window.updateQty = function(idx, delta, ev) {
+      if (ev) ev.stopPropagation();
+      initAudio();
+      const newQty = currentItems[idx].reqQty + delta;
+      if (newQty <= 0) {
+        Swal.fire({
+          title: 'ลบรายการ?', text: `ต้องการเอา ${currentItems[idx].name} ออกจากกล่อง?`,
+          icon: 'warning', showCancelButton:true, confirmButtonColor:'#EF4444',
+          confirmButtonText:'ลบทิ้ง', cancelButtonText:'ยกเลิก'
+        }).then(r => { if(r.isConfirmed) { pushUndo(); currentItems.splice(idx,1); saveLocalData(); playSound('error'); } });
+      } else {
+        pushUndo();
+        currentItems[idx].reqQty = newQty;
+        saveLocalData();
+        playSound('success');
+      }
+    };
+
+    /* ══════════════════════════════════════════════
+       FLASH CARD
+    ══════════════════════════════════════════════ */
+    function flashCard(idx) {
+      setTimeout(() => {
+        const card = document.getElementById(`scard-${idx}`);
+        if (card) {
+          card.scrollIntoView({ behavior:'smooth', block:'center' });
+          card.classList.add('row-highlight');
+          setTimeout(() => card.classList.remove('row-highlight'), 700);
+        }
+      }, 50);
+    }
+
+    /* ══════════════════════════════════════════════
+       BILL MANAGEMENT
+    ══════════════════════════════════════════════ */
+    function createNewBill(silent=false) {
+      currentBillId = `REQ-${Date.now().toString().slice(-6)}`;
+      currentItems  = [];
+      undoStack     = [];
+      document.getElementById('undo-btn').disabled = true;
+      saveLocalData();
+      if (!silent) Swal.fire({ toast:true, position:'top', icon:'success', title:'เปิดบิลใหม่แล้ว', showConfirmButton:false, timer:1000 });
+    }
+
+    function confirmNewBill() {
+      if (currentItems.length > 0) {
+        Swal.fire({ title:'ทิ้งบิลเดิม?', text:'รายการจะหายไป ยืนยันสร้างใหม่หรือไม่?', icon:'warning', showCancelButton:true, confirmButtonColor:'#EF4444', confirmButtonText:'ลบและสร้างใหม่' })
+          .then(r => { if(r.isConfirmed) createNewBill(); });
+      } else { createNewBill(); }
+    }
+
+    /* ══════════════════════════════════════════════
+       MQTT  ← ไม่เปลี่ยนแปลง
+    ══════════════════════════════════════════════ */
+    function connectMQTT() {
+      document.getElementById('mqtt-status').innerHTML = '<i class="fas fa-spinner fa-spin" style="font-size:8px; margin-right:5px; color:#FDE68A;"></i>กำลังต่อ...';
+      if (client) client.end();
+      const clientId = 'smobile_' + Math.random().toString(16).substr(2,8);
+      client = mqtt.connect(MQTT_BROKER, { clientId, keepalive:60, reconnectPeriod:5000 });
+      client.on('connect', () => {
+        document.getElementById('mqtt-status').innerHTML = '<i class="fas fa-circle" style="font-size:7px; margin-right:5px; color:#4ADE80;"></i>ออนไลน์';
+        client.subscribe('wangwian-hub-ack');
+      });
+      client.on('message', (topic, message) => {
+        if (topic === 'wangwian-hub-ack') {
+          try {
+            const payload = JSON.parse(message.toString());
+            if (payload.msgId === pendingMsgId) {
+              clearTimeout(ackTimeout); pendingMsgId = null; Swal.close();
+              senderHistory.unshift({ billId:currentBillId, picker:pickerName, timestamp:getThaiDateTime(), items:JSON.parse(JSON.stringify(currentItems)) });
+              if (senderHistory.length > 50) senderHistory.pop();
+              localStorage.setItem('sm_history_log', JSON.stringify(senderHistory));
+              Swal.fire({ icon:'success', title:'ส่งสำเร็จ 100%!', text:'คอมพิวเตอร์ยืนยันการรับข้อมูลแล้ว', timer:2500, showConfirmButton:false });
+              createNewBill(true);
+            }
+          } catch(e) {}
+        }
+      });
+    }
+
+    window.submitBillToHub = function() {
+      if (!pickerName) { return Swal.fire('ลืมใส่ชื่อ!','กรุณากดที่ช่อง "ผู้จัด" ด้านบนเพื่อระบุชื่อพนักงานก่อนส่งครับ','error'); }
+      if (!client || !client.connected) return Swal.fire('ออฟไลน์!','รอระบบเชื่อมต่ออินเทอร์เน็ต (สถานะสีเขียว) ก่อนกดส่ง','warning');
+      if (!currentItems.length) return;
+      Swal.fire({
+        title:'ส่งเข้าหน้าจอคอม?', text:`ส่งข้อมูลกล่อง ${currentBillId} (${currentItems.length} รายการ)`,
+        icon:'question', showCancelButton:true, confirmButtonColor:'#F97316', confirmButtonText:'ส่งข้อมูลเลย!'
+      }).then(result => {
+        if (result.isConfirmed) {
+          pendingMsgId = 'MSG-' + Date.now();
+          const payload = { msgId:pendingMsgId, billId:currentBillId, picker:pickerName, items:currentItems };
+          client.publish("wangwian-mobile-to-hub", JSON.stringify(payload), { qos:1 });
+          Swal.fire({ title:'กำลังส่งข้อมูล...', html:'โปรดรอคอมพิวเตอร์ยืนยันการรับข้อมูล<br><br><i class="fas fa-spinner fa-spin text-3xl text-orange-500"></i>', allowOutsideClick:false, showConfirmButton:false });
+          ackTimeout = setTimeout(() => {
+            pendingMsgId = null;
+            Swal.fire({ icon:'error', title:'ส่งไม่สำเร็จ!', text:'คอมพิวเตอร์หน้าจอวงเวียนไม่ตอบสนอง กรุณาตรวจสอบว่าคอมพิวเตอร์เปิดแอปและต่อเน็ตอยู่หรือไม่ (ข้อมูลในมือถือยังอยู่ครบ)', confirmButtonColor:'#EF4444' });
+          }, 7000);
+        }
+      });
+    };
+
+    /* ══════════════════════════════════════════════
+       CAMERA
+    ══════════════════════════════════════════════ */
+    function startCamera() {
+      const modal = document.getElementById('camera-modal');
+      modal.classList.remove('hidden');
+      modal.style.display = 'flex';
+      setTimeout(() => {
+        if (html5QrCode) { try { if(html5QrCode.isScanning){html5QrCode.stop().then(()=>html5QrCode.clear());}else{html5QrCode.clear();} }catch(e){} }
+        html5QrCode = new Html5Qrcode("reader");
+        const formats = [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A];
+        html5QrCode.start({ facingMode:"environment" }, { fps:5, qrbox:{width:250,height:120}, disableFlip:true, formatsToSupport:formats },
+          decodedText => { const now=Date.now(); if(now-lastScanTime<1000)return; lastScanTime=now; if(navigator.vibrate)navigator.vibrate(50); processBarcode(decodedText); },
+          ()=>{}
+        ).catch(err => { stopCamera(); Swal.fire('เปิดกล้องไม่ได้','กรุณาอนุญาตสิทธิ์การเข้าถึงกล้องให้เบราว์เซอร์\n\n'+err,'error'); });
+      }, 200);
+    }
+
+    function stopCamera() {
+      const modal = document.getElementById('camera-modal');
+      if (html5QrCode && html5QrCode.isScanning) {
+        html5QrCode.stop().then(() => { html5QrCode.clear(); modal.classList.add('hidden'); modal.style.display='none'; }).catch(()=>{ modal.classList.add('hidden'); modal.style.display='none'; });
+      } else { modal.classList.add('hidden'); modal.style.display='none'; }
+    }
+
+    /* ══════════════════════════════════════════════
+       HISTORY
+    ══════════════════════════════════════════════ */
+    window.showHistory = function() {
+      if (!senderHistory.length) return Swal.fire({ toast:true, position:'top', icon:'info', title:'ไม่มีประวัติ', showConfirmButton:false, timer:1500 });
+      let html = '<div class="text-left max-h-[60vh] overflow-y-auto pb-4">';
+      senderHistory.forEach((log, index) => {
+        html += `<div class="border border-gray-200 rounded-xl p-3 mb-2 bg-white shadow-sm flex justify-between items-center">
+          <div>
+            <div class="font-bold text-gray-800 text-sm leading-tight">${log.billId}</div>
+            <div class="text-[10px] text-gray-500 mt-1"><i class="far fa-user mr-1 text-orange-400"></i>${log.picker||"ไม่ระบุชื่อ"}</div>
+            <div class="text-[10px] text-gray-400 mt-0.5"><i class="far fa-clock mr-1"></i>${log.timestamp}</div>
+          </div>
+          <div class="flex flex-col gap-2 text-right items-end">
+            <div class="bg-orange-50 text-orange-600 px-3 py-1 rounded-lg text-[11px] font-bold shadow-sm">${log.items.length} รายการ</div>
+            <div class="flex gap-1">
+              <button onclick="loadHistoryBill(${index})" class="bg-blue-600 text-white px-2 py-1 rounded text-[10px] font-bold hover:bg-blue-700 transition shadow-sm"><i class="fas fa-folder-open mr-1"></i>เปิดดู</button>
+              <button onclick="downloadHistoryJSON(${index})" class="bg-gray-800 text-white px-2 py-1 rounded text-[10px] font-bold hover:bg-black transition shadow-sm"><i class="fas fa-download"></i></button>
+            </div>
+          </div>
+        </div>`;
+      });
+      html += '</div>';
+      Swal.fire({ title:'<i class="fas fa-history text-gray-500 mr-2"></i>ประวัติจัดของ', html, showConfirmButton:true, confirmButtonText:'ปิดหน้าต่าง' });
+    };
+
+    window.loadHistoryBill = function(index) {
+      Swal.close(); const log = senderHistory[index];
+      const loadData = () => {
+        currentItems  = JSON.parse(JSON.stringify(log.items));
+        currentBillId = log.billId;
+        if (log.picker) { pickerName=log.picker; localStorage.setItem('sm_picker_name',pickerName); document.getElementById('picker-name-display').innerText=pickerName; }
+        undoStack = []; document.getElementById('undo-btn').disabled = true;
+        saveLocalData();
+        Swal.fire({ toast:true, position:'top', icon:'success', title:'ดึงประวัติสำเร็จ!', showConfirmButton:false, timer:1500 });
+      };
+      if (currentItems.length > 0) {
+        Swal.fire({ title:'มีรายการค้างอยู่บนจอ', text:'ต้องการทิ้งรายการปัจจุบันเพื่อเปิดดูบิลประวัติหรือไม่?', icon:'warning', showCancelButton:true, confirmButtonColor:'#F97316', confirmButtonText:'ทิ้งและเปิดดู', cancelButtonText:'ยกเลิก' })
+          .then(r => { if(r.isConfirmed) loadData(); });
+      } else { loadData(); }
+    };
+
+    window.downloadHistoryJSON = function(index) {
+      const log = senderHistory[index];
+      const blob = new Blob([JSON.stringify({ billId:log.billId, picker:log.picker, timestamp:log.timestamp, items:log.items }, null, 2)], { type:"application/json" });
+      const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`Sender_History_${log.billId}.json`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
+    };
+
+    /* ══════════════════════════════════════════════
+       MANAGE MENU
+    ══════════════════════════════════════════════ */
+    window.showManageMenu = function() {
+      Swal.fire({
+        title: 'จัดการข้อมูลบิล',
+        html: `<div class="flex flex-col gap-3 mt-4">
+          <button onclick="Swal.close();exportToFile()" class="w-full bg-blue-50 border border-blue-200 text-blue-700 py-3 rounded-lg font-bold shadow-sm flex items-center justify-center"><i class="fas fa-save mr-2 text-xl"></i>เซฟบิลลงเครื่อง (Backup)</button>
+          <button onclick="Swal.close();document.getElementById('file-loader').click()" class="w-full bg-purple-50 border border-purple-200 text-purple-700 py-3 rounded-lg font-bold shadow-sm flex items-center justify-center"><i class="fas fa-folder-open mr-2 text-xl"></i>โหลดบิลจากไฟล์ (Restore)</button>
+          <hr class="my-2 border-gray-200">
+          <button onclick="Swal.close();confirmNewBill()" class="w-full bg-red-50 border border-red-200 text-red-600 py-3 rounded-lg font-bold shadow-sm flex items-center justify-center"><i class="fas fa-trash-alt mr-2 text-xl"></i>ลบทิ้ง / เริ่มบิลใหม่</button>
+        </div>`,
+        showConfirmButton: false, showCloseButton: true
+      });
+    };
+
+    window.exportToFile = function() {
+      if (!currentItems.length) return Swal.fire({ toast:true, position:'top', icon:'warning', title:'บิลว่างเปล่า', showConfirmButton:false, timer:1500 });
+      const blob = new Blob([JSON.stringify({ billId:currentBillId, picker:pickerName, timestamp:getThaiDateTime(), items:currentItems }, null, 2)], { type:"application/json" });
+      const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`Mobile_Backup_${currentBillId}.json`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
+      Swal.fire({ toast:true, position:'top', icon:'success', title:'เซฟไฟล์สำเร็จ!', showConfirmButton:false, timer:1500 });
+    };
+
+    window.importFromFile = function(event) {
+      const file = event.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (data.items && Array.isArray(data.items)) {
+            currentItems  = data.items;
+            currentBillId = data.billId || `REQ-${Date.now().toString().slice(-6)}`;
+            if (data.picker) { pickerName=data.picker; localStorage.setItem('sm_picker_name',pickerName); document.getElementById('picker-name-display').innerText=pickerName; }
+            undoStack = []; document.getElementById('undo-btn').disabled = true;
+            saveLocalData();
+            Swal.fire({ toast:true, position:'top', icon:'success', title:`โหลดบิลสำเร็จ (${data.items.length} รายการ)`, showConfirmButton:false, timer:2000 });
+          }
+        } catch(err) { Swal.fire('ข้อผิดพลาด','ไฟล์ไม่ถูกต้อง หรือเสียหาย','error'); }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    };
+  </script>
+</body>
+</html>
